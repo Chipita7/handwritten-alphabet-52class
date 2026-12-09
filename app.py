@@ -1,7 +1,7 @@
 import numpy as np
 import json
 import streamlit as st
-import tensorflow as 
+import tensorflow as tf
 from PIL import Image, ImageOps, ImageFilter
 from huggingface_hub import hf_hub_download
 
@@ -21,17 +21,45 @@ def load_model_and_mapping():
     return model, idx_to_char
 
 def preprocess_image(pil_img):
+    # 1. Convert to grayscale
     gray = ImageOps.grayscale(pil_img)
     arr = np.array(gray, dtype=np.float32)
 
-    # Auto-invert if the image has a light background (dark ink on white paper)
+    # 2. Auto-invert if the image has a light background (dark ink on white paper)
     border_mean = np.mean([arr[0, :].mean(), arr[-1, :].mean(), arr[:, 0].mean(), arr[:, -1].mean()])
     if border_mean > 127:
         gray = ImageOps.invert(gray)
 
-    resized = gray.resize((28, 28), Image.Resampling.BILINEAR)
-    tensor = np.array(resized, dtype=np.float32).reshape(1, 28, 28, 1)
-    return resized, tensor
+    # 3. Stretch contrast and remove faint paper/shadow noise for accurate cropping
+    arr = np.array(gray, dtype=np.float32)
+    if arr.max() > arr.min():
+        arr = (arr - arr.min()) / (arr.max() - arr.min()) * 255.0
+    arr[arr < 30] = 0
+    cleaned = Image.fromarray(arr.astype(np.uint8))
+
+    # 4. Tight bounding-box crop around the letter
+    bbox = cleaned.getbbox()
+    if bbox:
+        cleaned = cleaned.crop(bbox)
+
+    # 5. Pad to a square so the letter keeps its natural aspect ratio
+    w, h = cleaned.size
+    max_side = max(w, h)
+    square = Image.new("L", (max_side, max_side), color=0)
+    square.paste(cleaned, ((max_side - w) // 2, (max_side - h) // 2))
+
+    # 6. Gently thicken strokes so inner details (like the bar in 'B') survive downscaling
+    img_64 = square.resize((64, 64), Image.Resampling.LANCZOS)
+    img_64 = img_64.filter(ImageFilter.MaxFilter(3))
+
+    # 7. Resize to 20x20 and center on a 28x28 black canvas (EMNIST standard)
+    img_20 = img_64.resize((20, 20), Image.Resampling.LANCZOS)
+    canvas = Image.new("L", (28, 28), color=0)
+    canvas.paste(img_20, (4, 4))
+
+    # 8. Reshape to (1, 28, 28, 1) keeping the same 0-255 scale your model expects
+    tensor = np.array(canvas, dtype=np.float32).reshape(1, 28, 28, 1)
+    return canvas, tensor
 
 st.title("52-Class Handwritten English Alphabet Recognition")
 st.write("Upload an image of a single handwritten English letter (**A–Z** or **a–z**) to classify it.")
