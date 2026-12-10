@@ -5,6 +5,11 @@ import tensorflow as tf
 from PIL import Image, ImageOps, ImageFilter
 from huggingface_hub import hf_hub_download
 
+import helpers.date_helper
+import helpers.file_helper
+import helpers.string_helper
+import helpers.validation_helper
+
 st.set_page_config(page_title="52-Class Alphabet Recognition", layout="centered")
 
 HF_REPO_ID = "Chipita/emnist-52class-alphabet-cnn"
@@ -95,6 +100,17 @@ if uploaded_file is not None:
 
     st.subheader(f"Prediction: `{best_char}` ({best_case})")
     st.metric("Confidence (Softmax Probability)", f"{best_conf:.2f}%")
+
+    # Case-Ambiguity Detector: flags when Top-1 and Top-2 are the same letter in different cases
+    second_idx = int(top_indices[1])
+    second_char = idx_to_char[second_idx]
+    second_conf = float(probs[second_idx]) * 100.0
+
+    if best_char.lower() == second_char.lower() and second_conf >= 10.0:
+        st.info(
+            f"**Case Ambiguity Detected:** `{best_char}` ({best_conf:.1f}%) vs. "
+            f"`{second_char}` ({second_conf:.1f}%). Isolated 28×28 scaling removes relative height cues."
+        )
 
     st.write("**Top-5 Predictions:**")
     top5_data = {
