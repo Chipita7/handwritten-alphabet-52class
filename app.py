@@ -30,11 +30,17 @@ def preprocess_image(pil_img):
     if border_mean > 127:
         gray = ImageOps.invert(gray)
 
+    # 2.5 Trim 3% off outer edges to remove screenshot borders/frames
+    w_orig, h_orig = gray.size
+    margin_x, margin_y = int(w_orig * 0.03), int(h_orig * 0.03)
+    if margin_x > 0 and margin_y > 0:
+        gray = gray.crop((margin_x, margin_y, w_orig - margin_x, h_orig - margin_y))
+
     # 3. Stretch contrast and remove faint paper/shadow noise for accurate cropping
     arr = np.array(gray, dtype=np.float32)
     if arr.max() > arr.min():
         arr = (arr - arr.min()) / (arr.max() - arr.min()) * 255.0
-    arr[arr < 30] = 0
+    arr[arr < 45] = 0
     cleaned = Image.fromarray(arr.astype(np.uint8))
 
     # 4. Tight bounding-box crop around the letter
